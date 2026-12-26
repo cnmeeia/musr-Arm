@@ -1,0 +1,52 @@
+name: xcodebuild-linux test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show project
+        run: |
+          ls -la
+          ls TailScope.xcodeproj
+          date -u +%s > /tmp/build-start
+      - uses: owngoal-dev/xcodebuild-linux-action-arm64@main
+        with:
+          prepare-swiftpm: "true"
+          command: |
+            xcodebuild -list -project TailScope.xcodeproj || true
+            xcodebuild -project TailScope.xcodeproj -target TailScope -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath /work/workspace/build/dd \
+              -clonedSourcePackagesDirPath /work/SourcePackages \
+              -disableAutomaticPackageResolution -skipPackageUpdates \
+              -skipMacroValidation -skipPackagePluginValidation \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            find /work/workspace/build/dd -name "*.app" -maxdepth 6 -print
+            mkdir -p /work/workspace/build/out
+            APP=$(find /work/workspace/build/dd -name "TailScope.app" -type d | head -1)
+            test -n "$APP"
+            cp -R "$APP" /work/workspace/build/out/
+            ls -la /work/workspace/build/out/TailScope.app
+      - name: Summary
+        if: always()
+        run: |
+          START=$(cat /tmp/build-start 2>/dev/null || date -u +%s)
+          echo "elapsed_sec=$(( $(date -u +%s) - START ))" >> "$GITHUB_STEP_SUMMARY"
+          find . -name "*.app" -maxdepth 5 >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload app
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TailScope-app-unsigned
+          path: build/out/TailScope.app
+          if-no-files-found: warn
+          retention-days: 7
